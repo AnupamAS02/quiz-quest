@@ -112,8 +112,19 @@ input[type="text"] {
 }
 
 input[type="text"]:focus {
-    outline: none;
-    border-color: var(--color-accent);
+    outline: 3px solid var(--color-primary);
+    outline-offset: 3px;
+    border-color: var(--color-primary);
+}
+
+/* Show the reading position after each keyboard-driven screen change. */
+#question-text:focus,
+#answer-feedback:focus,
+#results-heading:focus,
+#resume-heading:focus {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 4px;
+    border-radius: 2px;
 }
 
 /* ============================================
@@ -137,7 +148,7 @@ button:hover {
 }
 
 button:focus-visible {
-    outline: 3px solid var(--color-accent);
+    outline: 3px solid var(--color-primary);
     outline-offset: 3px;
 }
 
@@ -332,7 +343,7 @@ button:active {
 
 #share-text:focus-visible,
 #question-share-text:focus-visible {
-    outline: 3px solid var(--color-accent);
+    outline: 3px solid var(--color-primary);
     outline-offset: 3px;
 }
 
@@ -360,7 +371,7 @@ button:active {
 
 .answer-review summary:focus-visible,
 .review-item a:focus-visible {
-    outline: 3px solid var(--color-accent);
+    outline: 3px solid var(--color-primary);
     outline-offset: -3px;
 }
 
@@ -536,7 +547,7 @@ button:active {
 .sample-start-btn:focus-visible,
 .sample-site-title a:focus-visible,
 .sample-source a:focus-visible {
-    outline: 3px solid var(--color-accent);
+    outline: 3px solid var(--color-primary);
     outline-offset: 3px;
 }
 
@@ -625,7 +636,7 @@ button:active {
 }
 
 .start-sample-link a:focus-visible {
-    outline: 3px solid var(--color-accent);
+    outline: 3px solid var(--color-primary);
     outline-offset: 3px;
 }
 

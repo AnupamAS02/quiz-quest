@@ -60,6 +60,7 @@ Run the dependency-free regression checks:
 
 ```bash
 node tests/quiz.test.js
+node tests/accessibility.test.js
 node tests/sharing.test.js
 node tests/preview.test.js
 node tests/sample-question.test.js
@@ -75,6 +76,14 @@ Result sharing always uses `https://anupamas02.github.io/quiz-quest/`, not the c
 The results screen includes a collapsed Review Answers section. Open it with a tap, Enter or Space to see the five questions in round order, your selected answers, correct answers, explanations and official Brainer references. Source links open in a new tab so your result stays available. Tab reaches each source link. Play Again clears the review and closes it; sharing includes neither your name nor any review content.
 
 Nicknames are optional and kept only in the current page’s memory; no nickname is stored. Blank or whitespace-only entries start a round without personalization. Entered nicknames are trimmed and must contain 2–20 characters. Play Again clears the nickname.
+
+### Keyboard play and accessible reading
+
+Tab to the optional nickname and Start Quiz, or press Enter in the nickname field. Each question receives focus with its question number and current score as its accessible description. Tab through the four answer buttons; Enter or Space selects an answer. Focus moves to the full written feedback: your answer, the correct answer, an explanation, score and questions answered. Feedback stays until you choose to continue. Tab once to Next Question (See Results after question five). Focused feedback does not also use a live region, avoiding competing announcements.
+
+Results receive focus with the result message and final score as their accessible description. Tab reaches Play Again, then Review Answers; Enter or Space opens the review, and Tab reaches each official source. Play Again clears the nickname, feedback, score, progress and review and focuses the nickname field. Resuming an answered question focuses its saved feedback without scoring it again. Blue focus outlines mark the reading position and keyboard controls.
+
+`node tests/accessibility.test.js` checks these focus and accessible-text contracts for named, anonymous and whitespace-only rounds. Local Chromium keyboard and accessibility-tree checks cover full rounds, correct/incorrect feedback, validation, review/source focus, replay and refresh/resume/discard, plus feedback and review layouts at 375, 768 and 1280 pixels. These are not a real screen-reader listening test. After founder merge and deployment, repeat the full keyboard round on GitHub Pages and verify spoken question context, feedback, score/progress and results using a real screen reader.
 
 Quiz regression checks cover blank and whitespace-only starts, trimmed nicknames, length limits, encouraging results with and without nicknames, review contents for mixed, zero and perfect scores, source links, repeated answers and cleared review state on replay. Sharing regression checks simulate native sharing success/cancellation/failure, clipboard success/denial/absence, scores 0/3/5 and late responses after replay. Also spot-check a native device share sheet on the deployed HTTPS site, since desktop browser automation cannot verify OS-specific share targets.
 

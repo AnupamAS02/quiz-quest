@@ -494,6 +494,7 @@ function showScreen(screenToShow) {
 function updateProgress(completed) {
     progressFill.style.width = `${(completed / roundSize) * 100}%`;
     progressBar.setAttribute("aria-valuenow", completed);
+    progressBar.setAttribute("aria-valuetext", `${completed} of ${roundSize} questions answered`);
 }
 
 function loadQuestion() {
@@ -534,18 +535,19 @@ function renderAnswerFeedback() {
     answerButtons.forEach((button) => { button.disabled = true; });
     answerButtons[correctIndex].classList.add("correct");
     answerButtons[correctIndex].textContent += " — Correct answer";
-    if (selectedIndex === correctIndex) {
-        answerFeedback.textContent = `Correct! ${currentQuestion.explanation}`;
-    } else {
+    if (selectedIndex !== correctIndex) {
         clickedButton.classList.add("wrong");
         clickedButton.textContent += " — Your answer";
-        answerFeedback.textContent = `Not quite. ${currentQuestion.explanation}`;
     }
+    const outcome = selectedIndex === correctIndex ? "Correct!" : "Not quite.";
+    answerFeedback.textContent = `${outcome} Your answer: ${currentQuestion.choices[selectedIndex]}. Correct answer: ${currentQuestion.choices[correctIndex]}. ${currentQuestion.explanation} Score: ${score} out of ${roundSize}. ${currentQuestionIndex + 1} of ${roundSize} questions answered.`;
     scoreDisplay.textContent = `Score: ${score}`;
     updateProgress(currentQuestionIndex + 1);
     nextQuestionBtn.textContent = currentQuestionIndex === roundSize - 1 ? "See Results" : "Next Question";
     nextQuestionBtn.classList.remove("hidden");
-    nextQuestionBtn.focus();
+    // Focus the full answer, score and progress together. Tab then reaches Next Question or See Results.
+    // A second live-region announcement could interrupt or duplicate this reading.
+    answerFeedback.focus();
 }
 
 function showResults() {
