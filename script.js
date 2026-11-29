@@ -62,6 +62,59 @@ const saveImageBtn = document.getElementById("save-image-btn");
 const saveImageStatus = document.getElementById("save-image-status");
 const scoreQrImage = document.getElementById("score-qr-image");
 const quizUrl = "https://anupamas02.github.io/quiz-quest/";
+const analyticsNotice = document.getElementById("analytics-notice");
+
+// Opt in only when the owner sets a valid, exact HTTPS hostname in index.html.
+function readAnalyticsDomain() {
+    let domain = "";
+    try {
+        domain = document.querySelector('meta[name="quiz-analytics-domain"]')
+            ?.getAttribute("content")?.trim().toLowerCase() || "";
+    } catch {
+        return "";
+    }
+    const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/;
+    const currentHost = typeof location !== "undefined" && typeof location.hostname === "string"
+        ? location.hostname.toLowerCase()
+        : "";
+    if (!domainPattern.test(domain) || !currentHost || location.protocol !== "https:" || domain !== currentHost) return "";
+    return domain;
+}
+
+const analyticsDomain = readAnalyticsDomain();
+const analyticsPagePath = (() => {
+    if (!analyticsDomain) return "";
+    try {
+        const canonical = new URL(document.querySelector('link[rel="canonical"]')?.getAttribute("href"));
+        return canonical.protocol === "https:" ? canonical.pathname : "";
+    } catch {
+        return "";
+    }
+})();
+const analyticsPageUrl = analyticsPagePath ? `https://${analyticsDomain}${analyticsPagePath}` : "";
+const analyticsEventNames = new Set(["Quiz Start", "Quiz Complete"]);
+if (analyticsNotice) analyticsNotice.hidden = !analyticsDomain || !analyticsPageUrl;
+
+// Send only fixed event names and the clean canonical path. Do not include a referrer,
+// query/hash, cookies, nickname, answers, score, or custom properties.
+function trackQuizEvent(eventName) {
+    if (!analyticsDomain || !analyticsPageUrl || !analyticsEventNames.has(eventName) || typeof fetch !== "function") return;
+    try {
+        const request = fetch("https://plausible.io/api/event", {
+            method: "POST",
+            mode: "no-cors",
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            keepalive: true,
+            headers: { "Content-Type": "text/plain" },
+            body: JSON.stringify({ name: eventName, domain: analyticsDomain, url: analyticsPageUrl }),
+        });
+        if (request && typeof request.catch === "function") request.catch(() => {});
+    } catch {
+        // Measurement must never interrupt the quiz.
+    }
+}
+
 let sharingVersion = 0;
 const invitationScreen = document.getElementById("invitation-screen");
 const invitationHeading = document.getElementById("invitation-heading");
@@ -371,6 +424,7 @@ async function shareResult() {
 }
 
 let currentQuestionIndex = 0;
+let roundCompletionReported = false;
 let score = 0;
 let playerName = "";
 let answered = false;
@@ -609,6 +663,10 @@ function showResults() {
     finalScore.textContent = `You scored ${score} out of ${roundSize} (${percentage}%)`;
     showScreen(resultsScreen);
     resultsHeading.focus();
+    if (!roundCompletionReported) {
+        roundCompletionReported = true;
+        trackQuizEvent("Quiz Complete");
+    }
 }
 
 function resetQuiz() {
@@ -647,11 +705,13 @@ startForm.addEventListener("submit", (event) => {
     playerName = name;
     questions = drawRound();
     currentQuestionIndex = 0;
+    roundCompletionReported = false;
     score = 0;
     pendingRound = null;
     showScreen(quizScreen);
     loadQuestion();
     saveProgress();
+    trackQuizEvent("Quiz Start");
 });
 answerButtons.forEach((button, index) => {
     button.dataset.index = index;
