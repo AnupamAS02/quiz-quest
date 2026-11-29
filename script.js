@@ -16,8 +16,13 @@ function drawRound() {
     const round = [];
     while (round.length < roundSize) {
         if (remainingQuestions.length === 0) {
-            remainingQuestions = shuffle(questionBank.filter((question) =>
-                !round.includes(question) && !questions.includes(question)));
+            const available = shuffle(questionBank.filter((question) => !round.includes(question)));
+            // pop() draws from the end. Defer the previous round, don't drop it:
+            // every cycle keeps the whole bank, without a consecutive-round repeat.
+            remainingQuestions = [
+                ...available.filter((question) => questions.includes(question)),
+                ...available.filter((question) => !questions.includes(question)),
+            ];
         }
         round.push(remainingQuestions.pop());
     }

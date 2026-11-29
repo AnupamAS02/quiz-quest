@@ -25,7 +25,6 @@ function element() {
 const elements = {};
 const answers = Array.from({ length: 4 }, element);
 const context = vm.createContext({
-    Math,
     document: {
         createElement: () => element(),
         getElementById: (id) => elements[id] ||= element(),
@@ -35,7 +34,7 @@ const context = vm.createContext({
 vm.runInContext(fs.readFileSync("questions.js", "utf8") + "\n" + fs.readFileSync("script.js", "utf8"), context);
 const run = (code) => vm.runInContext(code, context);
 const bank = run("questionBank");
-assert.ok(bank.length >= 15);
+assert.ok(bank.length >= 20, "The quiz needs at least 20 sourced questions");
 assert.equal(new Set(bank.map((q) => q.id)).size, bank.length);
 assert.equal(new Set(bank.map((q) => q.question)).size, bank.length);
 for (const q of bank) {
@@ -45,17 +44,27 @@ for (const q of bank) {
     assert.ok(q.explanation.length > 20);
     assert.match(q.source, /^https:\/\/help\.brainer\.ceo\//);
 }
+// A deterministic shuffle makes failures reproducible, including cycle boundaries.
+run(`let shuffleSeed = 20; Math.random = () => {
+    shuffleSeed = (1664525 * shuffleSeed + 1013904223) >>> 0;
+    return shuffleSeed / 4294967296;
+};`);
 let previous = [];
-const firstCycle = [];
+let cycle = [];
+assert.equal(bank.length % 5, 0, "Full-bank cycles must contain whole five-question rounds");
 for (let index = 0; index < 100; index++) {
     const ids = run("questions = drawRound(); questions.map(q => q.id)");
     assert.equal(ids.length, 5);
     assert.equal(new Set(ids).size, 5);
     assert.ok(ids.every((id) => !previous.includes(id)), "Consecutive rounds must not overlap");
-    if (index < 4) firstCycle.push(...ids);
+    cycle.push(...ids);
+    if (cycle.length === bank.length) {
+        assert.equal(new Set(cycle).size, bank.length,
+            `Every cycle must cover the whole bank before repeating (ending round ${index + 1})`);
+        cycle = [];
+    }
     previous = ids;
 }
-assert.equal(new Set(firstCycle).size, 20);
 const submit = elements["start-form"].listeners.submit;
 for (const nickname of ["A", " A ", "A".repeat(21)]) {
     elements["player-name"].value = nickname;
