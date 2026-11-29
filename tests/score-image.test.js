@@ -19,6 +19,17 @@ function element() {
 }
 
 const elements = {};
+const scoreQr = {
+    complete: true,
+    naturalWidth: 410,
+    src: "assets/quiz-quest-link.png",
+    listeners: {},
+    addEventListener(type, callback) { this.listeners[type] = callback; },
+    removeEventListener(type, callback) {
+        if (this.listeners[type] === callback) delete this.listeners[type];
+    },
+};
+elements["score-qr-image"] = scoreQr;
 const drawing = [];
 const downloads = [];
 const revoked = [];
@@ -61,6 +72,9 @@ const context = vm.createContext({
                     getContext: () => mode === "no-context" ? null : {
                         fillRect() {},
                         fillText(text, x, y) { drawing.push({ text, x, y }); },
+                        drawImage(image, x, y, width, height) {
+                            drawing.push({ image: image.src, x, y, width, height });
+                        },
                     },
                     toBlob(callback, type) {
                         assert.equal(type, "image/png");
@@ -108,7 +122,11 @@ function flushTimers(delay) {
         assert.ok(text.includes("Answer five multiple-choice questions about Brainer."));
         assert.ok(text.includes(url));
         assert.ok(text.includes("Your round may differ."));
+        assert.ok(text.includes("Scan to play"));
         assert.ok(!text.includes("Private Nickname"));
+        assert.deepEqual(drawing.filter((item) => item.image), [{
+            image: "assets/quiz-quest-link.png", x: 850, y: 545, width: 260, height: 260,
+        }]);
         for (const question of run("questions")) {
             assert.ok(!text.includes(question.question));
             assert.ok(!text.includes(question.explanation));
@@ -124,8 +142,9 @@ function flushTimers(delay) {
     }
     assert.equal(revoked.length, 3);
 
-    for (const failure of ["unsupported", "canvas-error", "no-context", "no-encoder", "encode-error", "null-blob", "url-error", "click-error"]) {
+    for (const failure of ["unsupported", "canvas-error", "no-context", "no-encoder", "encode-error", "null-blob", "url-error", "click-error", "qr-error"]) {
         mode = failure;
+        scoreQr.naturalWidth = failure === "qr-error" ? 0 : 410;
         prepare(3);
         const before = downloads.length;
         await run("saveScoreImage()");
@@ -138,15 +157,49 @@ function flushTimers(delay) {
 
     // A non-responsive encoder times out and can be retried.
     mode = "pending";
+    scoreQr.complete = true;
+    scoreQr.naturalWidth = 410;
     prepare(5);
     const timedOut = run("saveScoreImage()");
+    await Promise.resolve(); // Let the loaded QR resolve before advancing the mock encoder timer.
     flushTimers(10000);
     await timedOut;
     intact(5);
     assert.match(elements["save-image-status"].textContent, /isn’t available/);
     pendingBlob({ type: "image/png" });
 
+    // A QR image that never loads falls back cleanly and releases its listeners.
+    mode = "success";
+    scoreQr.complete = false;
+    scoreQr.naturalWidth = 0;
+    prepare(2);
+    const qrTimedOut = run("saveScoreImage()");
+    flushTimers(10000);
+    await qrTimedOut;
+    intact(2);
+    assert.match(elements["save-image-status"].textContent, /isn’t available/);
+    assert.equal(scoreQr.listeners.load, undefined);
+    assert.equal(scoreQr.listeners.error, undefined);
+
+    // Replay while the QR is loading prevents a stale download or status update.
+    prepare(4);
+    const pendingQrSave = run("saveScoreImage()");
+    const beforeQr = downloads.length;
+    assert.equal(typeof scoreQr.listeners.load, "function");
+    run("resetQuiz()");
+    scoreQr.complete = true;
+    scoreQr.naturalWidth = 410;
+    scoreQr.listeners.load();
+    await pendingQrSave;
+    assert.equal(downloads.length, beforeQr);
+    assert.equal(elements["save-image-status"].textContent, "");
+    assert.equal(elements["review-list"].children.length, 0);
+    assert.equal(elements["answer-review"].open, false);
+
     // Replay while encoding prevents stale downloads and status updates.
+    mode = "pending";
+    scoreQr.complete = true;
+    scoreQr.naturalWidth = 410;
     prepare(3);
     const pendingSave = run("saveScoreImage()");
     const before = downloads.length;

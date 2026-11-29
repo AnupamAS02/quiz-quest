@@ -16,8 +16,13 @@ function drawRound() {
     const round = [];
     while (round.length < roundSize) {
         if (remainingQuestions.length === 0) {
-            remainingQuestions = shuffle(questionBank.filter((question) =>
-                !round.includes(question) && !questions.includes(question)));
+            const available = shuffle(questionBank.filter((question) => !round.includes(question)));
+            // pop() draws from the end. Defer the previous round, don't drop it:
+            // every cycle keeps the whole bank, without a consecutive-round repeat.
+            remainingQuestions = [
+                ...available.filter((question) => questions.includes(question)),
+                ...available.filter((question) => !questions.includes(question)),
+            ];
         }
         round.push(remainingQuestions.pop());
     }
@@ -55,8 +60,186 @@ const manualCopy = document.getElementById("manual-copy");
 const shareText = document.getElementById("share-text");
 const saveImageBtn = document.getElementById("save-image-btn");
 const saveImageStatus = document.getElementById("save-image-status");
+const scoreQrImage = document.getElementById("score-qr-image");
 const quizUrl = "https://anupamas02.github.io/quiz-quest/";
+const analyticsNotice = document.getElementById("analytics-notice");
+
+// Opt in only when the owner sets a valid, exact HTTPS hostname in index.html.
+function readAnalyticsDomain() {
+    let domain = "";
+    try {
+        domain = document.querySelector('meta[name="quiz-analytics-domain"]')
+            ?.getAttribute("content")?.trim().toLowerCase() || "";
+    } catch {
+        return "";
+    }
+    const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/;
+    const currentHost = typeof location !== "undefined" && typeof location.hostname === "string"
+        ? location.hostname.toLowerCase()
+        : "";
+    if (!domainPattern.test(domain) || !currentHost || location.protocol !== "https:" || domain !== currentHost) return "";
+    return domain;
+}
+
+const analyticsDomain = readAnalyticsDomain();
+const analyticsPagePath = (() => {
+    if (!analyticsDomain) return "";
+    try {
+        const canonical = new URL(document.querySelector('link[rel="canonical"]')?.getAttribute("href"));
+        return canonical.protocol === "https:" ? canonical.pathname : "";
+    } catch {
+        return "";
+    }
+})();
+const analyticsPageUrl = analyticsPagePath ? `https://${analyticsDomain}${analyticsPagePath}` : "";
+const analyticsEventNames = new Set(["Quiz Start", "Quiz Complete"]);
+if (analyticsNotice) analyticsNotice.hidden = !analyticsDomain || !analyticsPageUrl;
+
+// Send only fixed event names and the clean canonical path. Do not include a referrer,
+// query/hash, cookies, nickname, answers, score, or custom properties.
+function trackQuizEvent(eventName) {
+    if (!analyticsDomain || !analyticsPageUrl || !analyticsEventNames.has(eventName) || typeof fetch !== "function") return;
+    try {
+        const request = fetch("https://plausible.io/api/event", {
+            method: "POST",
+            mode: "no-cors",
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            keepalive: true,
+            headers: { "Content-Type": "text/plain" },
+            body: JSON.stringify({ name: eventName, domain: analyticsDomain, url: analyticsPageUrl }),
+        });
+        if (request && typeof request.catch === "function") request.catch(() => {});
+    } catch {
+        // Measurement must never interrupt the quiz.
+    }
+}
+
 let sharingVersion = 0;
+const invitationScreen = document.getElementById("invitation-screen");
+const invitationHeading = document.getElementById("invitation-heading");
+const invitationFeedback = document.getElementById("invitation-feedback");
+const invitationButtons = Array.from({ length: 4 }, (_, index) =>
+    document.getElementById(`invitation-answer-${index}`));
+const invitationPreview = document.getElementById("invitation-preview");
+const shareQuestionBtn = document.getElementById("share-question-btn");
+const copyQuestionBtn = document.getElementById("copy-question-btn");
+const questionShareStatus = document.getElementById("question-share-status");
+const questionManualCopy = document.getElementById("question-manual-copy");
+const questionShareText = document.getElementById("question-share-text");
+const invitationError = document.getElementById("invitation-error");
+const recoverRoundBtn = document.getElementById("recover-round-btn");
+let invitedQuestion = null;
+let invitationAnswered = false;
+
+// A fixed public address and checked bank ID are the only link inputs.
+function questionInvitation() {
+    const question = questions[0];
+    if (!question || !questionBank.includes(question)) return null;
+    return {
+        title: `Quiz Quest | ${question.question}`,
+        text: `Can you answer this Brainer question? ${question.question}`,
+        url: `${quizUrl}question-invitations/${question.id}.html`,
+    };
+}
+
+async function copyQuestion() {
+    if (copyQuestionBtn.disabled) return;
+    const invitation = questionInvitation();
+    if (!invitation) return;
+    const version = sharingVersion;
+    const text = `${invitation.text}\n${invitation.url}`;
+    copyQuestionBtn.disabled = true;
+    questionShareStatus.textContent = "";
+    try {
+        await navigator.clipboard.writeText(text);
+        if (version !== sharingVersion) return;
+        questionManualCopy.classList.add("hidden");
+        questionShareStatus.textContent = "Question invitation copied. Ready to send!";
+    } catch {
+        if (version !== sharingVersion) return;
+        questionShareText.value = text;
+        questionManualCopy.classList.remove("hidden");
+        questionShareStatus.textContent = "Automatic copying isn’t available. Copy the selected invitation below.";
+        questionShareText.focus();
+        questionShareText.select();
+    } finally {
+        if (version === sharingVersion) copyQuestionBtn.disabled = false;
+    }
+}
+
+async function shareQuestion() {
+    if (shareQuestionBtn.disabled) return;
+    if (typeof navigator.share !== "function") return copyQuestion();
+    const invitation = questionInvitation();
+    if (!invitation) return;
+    const version = sharingVersion;
+    shareQuestionBtn.disabled = true;
+    questionShareStatus.textContent = "";
+    try {
+        await navigator.share(invitation);
+        if (version === sharingVersion) questionShareStatus.textContent = "Question invitation shared.";
+    } catch (error) {
+        if (version !== sharingVersion) return;
+        questionShareStatus.textContent = error && error.name === "AbortError"
+            ? "Sharing cancelled. Your result is still here."
+            : "Device sharing isn’t available. Use Copy Question Link to send the invitation.";
+    } finally {
+        if (version === sharingVersion) shareQuestionBtn.disabled = false;
+    }
+}
+
+function readQuestionLink(hash) {
+    const match = /^#question=([a-z0-9-]+)$/.exec(hash);
+    return match ? questionBank.find((question) => question.id === match[1]) || null : null;
+}
+
+function showInvitation(question) {
+    invitedQuestion = question;
+    invitationAnswered = false;
+    invitationHeading.textContent = question.question;
+    invitationFeedback.textContent = "";
+    invitationButtons.forEach((button, index) => {
+        button.textContent = question.choices[index];
+        button.disabled = false;
+        button.classList.remove("correct", "wrong");
+    });
+    showScreen(invitationScreen);
+    invitationHeading.focus();
+}
+
+function answerInvitation(index) {
+    if (!invitedQuestion || invitationAnswered) return;
+    invitationAnswered = true;
+    const correct = invitedQuestion.correctIndex;
+    invitationButtons.forEach((button) => { button.disabled = true; });
+    invitationButtons[correct].classList.add("correct");
+    invitationButtons[correct].textContent += " — Correct answer";
+    if (index !== correct) {
+        invitationButtons[index].classList.add("wrong");
+        invitationButtons[index].textContent += " — Your answer";
+    }
+    invitationFeedback.textContent = `${index === correct ? "Correct!" : "Not quite."} Correct answer: ${invitedQuestion.choices[correct]}. ${invitedQuestion.explanation}`;
+    invitationFeedback.focus();
+}
+
+function leaveQuestionLink() {
+    // Drop the invitation on exit so refresh recovers the full round, not the sample.
+    try {
+        if (typeof location !== "undefined" && location.hash && location.hash !== "#start-screen") {
+            history.replaceState(null, "", location.pathname + location.search);
+        }
+    } catch { /* Restricted history access must not prevent play. */ }
+    invitedQuestion = null;
+    invitationError.classList.add("hidden");
+    recoverRoundBtn.classList.add("hidden");
+}
+
+function showResumeChoice() {
+    resumeSummary.textContent = `${pendingRound.answers.length} of ${roundSize} questions answered. Pick up where you left off.`;
+    showScreen(resumeScreen);
+    resumeHeading.focus();
+}
 
 // Build only from the score: never include the player's name or current URL.
 function resultText() {
@@ -72,6 +255,38 @@ function clearSharing() {
     copyResultBtn.disabled = false;
     saveImageBtn.disabled = false;
     saveImageStatus.textContent = "";
+    questionShareStatus.textContent = "";
+    questionShareText.value = "";
+    invitationPreview.textContent = "";
+    questionManualCopy.classList.add("hidden");
+    shareQuestionBtn.disabled = false;
+    copyQuestionBtn.disabled = false;
+}
+
+function waitForScoreQrImage() {
+    if (scoreQrImage.complete) {
+        return scoreQrImage.naturalWidth > 0
+            ? Promise.resolve()
+            : Promise.reject(new Error("QR image unavailable"));
+    }
+    return new Promise((resolve, reject) => {
+        let timer;
+        let settled = false;
+        const onLoad = () => finish(true);
+        const onError = () => finish(false);
+        const finish = (loaded, timedOut = false) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            scoreQrImage.removeEventListener("load", onLoad);
+            scoreQrImage.removeEventListener("error", onError);
+            if (loaded && scoreQrImage.naturalWidth > 0) resolve();
+            else reject(new Error(timedOut ? "QR image preparation timed out" : "QR image unavailable"));
+        };
+        timer = setTimeout(() => finish(false, true), 10000);
+        scoreQrImage.addEventListener("load", onLoad, { once: true });
+        scoreQrImage.addEventListener("error", onError, { once: true });
+    });
 }
 
 // Draw from an explicit score and fixed copy, never from results DOM or identity.
@@ -97,17 +312,21 @@ function scoreImage(roundScore) {
     context.font = "bold 160px sans-serif";
     context.fillText(`${roundScore} / ${roundSize}`, 600, 420);
     context.fillStyle = "#f59e0b";
-    context.fillRect(520, 460, 160, 8);
+    context.fillRect(410, 460, 160, 8);
     context.fillStyle = "#172554";
-    context.font = "bold 46px sans-serif";
-    context.fillText("How many can you get right?", 600, 555);
-    context.font = "34px sans-serif";
-    context.fillText("Answer five multiple-choice questions about Brainer.", 600, 625);
+    context.font = "bold 42px sans-serif";
+    context.fillText("How many can you get right?", 475, 535);
+    context.font = "30px sans-serif";
+    context.fillText("Answer five multiple-choice questions about Brainer.", 475, 590);
     context.font = "28px sans-serif";
-    context.fillText("Your round may differ.", 600, 680);
+    context.fillText("Your round may differ.", 475, 638);
     context.fillStyle = "#2563eb";
-    context.font = "bold 32px sans-serif";
-    context.fillText(quizUrl, 600, 780);
+    context.font = "bold 26px sans-serif";
+    context.fillText(quizUrl, 475, 735);
+    context.font = "bold 24px sans-serif";
+    context.fillText("Scan to play", 980, 530);
+    // This bundled QR contains only the fixed public quiz URL; its white border is the quiet zone.
+    context.drawImage(scoreQrImage, 850, 545, 260, 260);
     return canvas;
 }
 
@@ -123,6 +342,8 @@ async function saveScoreImage() {
         link = document.createElement("a");
         if (!("download" in link) || typeof URL.createObjectURL !== "function" ||
             typeof URL.revokeObjectURL !== "function") throw new Error("Download unavailable");
+        await waitForScoreQrImage();
+        if (version !== sharingVersion) return;
         const canvas = scoreImage(roundScore);
         const blob = await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error("Image preparation timed out")), 10000);
@@ -203,6 +424,7 @@ async function shareResult() {
 }
 
 let currentQuestionIndex = 0;
+let roundCompletionReported = false;
 let score = 0;
 let playerName = "";
 let answered = false;
@@ -357,12 +579,14 @@ function showScreen(screenToShow) {
     startScreen.classList.add("hidden");
     quizScreen.classList.add("hidden");
     resultsScreen.classList.add("hidden");
+    invitationScreen.classList.add("hidden");
     screenToShow.classList.remove("hidden");
 }
 
 function updateProgress(completed) {
     progressFill.style.width = `${(completed / roundSize) * 100}%`;
     progressBar.setAttribute("aria-valuenow", completed);
+    progressBar.setAttribute("aria-valuetext", `${completed} of ${roundSize} questions answered`);
 }
 
 function loadQuestion() {
@@ -403,24 +627,26 @@ function renderAnswerFeedback() {
     answerButtons.forEach((button) => { button.disabled = true; });
     answerButtons[correctIndex].classList.add("correct");
     answerButtons[correctIndex].textContent += " — Correct answer";
-    if (selectedIndex === correctIndex) {
-        answerFeedback.textContent = `Correct! ${currentQuestion.explanation}`;
-    } else {
+    if (selectedIndex !== correctIndex) {
         clickedButton.classList.add("wrong");
         clickedButton.textContent += " — Your answer";
-        answerFeedback.textContent = `Not quite. ${currentQuestion.explanation}`;
     }
+    const outcome = selectedIndex === correctIndex ? "Correct!" : "Not quite.";
+    answerFeedback.textContent = `${outcome} Your answer: ${currentQuestion.choices[selectedIndex]}. Correct answer: ${currentQuestion.choices[correctIndex]}. ${currentQuestion.explanation} Score: ${score} out of ${roundSize}. ${currentQuestionIndex + 1} of ${roundSize} questions answered.`;
     scoreDisplay.textContent = `Score: ${score}`;
     updateProgress(currentQuestionIndex + 1);
     nextQuestionBtn.textContent = currentQuestionIndex === roundSize - 1 ? "See Results" : "Next Question";
     nextQuestionBtn.classList.remove("hidden");
-    nextQuestionBtn.focus();
+    // Focus the full answer, score and progress together. Tab then reaches Next Question or See Results.
+    // A second live-region announcement could interrupt or duplicate this reading.
+    answerFeedback.focus();
 }
 
 function showResults() {
     clearSavedProgress();
     clearSharing();
     renderReview();
+    invitationPreview.textContent = questions[0].question;
     const percentage = Math.round((score / roundSize) * 100);
     const personalGreeting = playerName ? `, ${playerName}` : "";
     let message;
@@ -437,9 +663,14 @@ function showResults() {
     finalScore.textContent = `You scored ${score} out of ${roundSize} (${percentage}%)`;
     showScreen(resultsScreen);
     resultsHeading.focus();
+    if (!roundCompletionReported) {
+        roundCompletionReported = true;
+        trackQuizEvent("Quiz Complete");
+    }
 }
 
 function resetQuiz() {
+    leaveQuestionLink();
     clearSavedProgress();
     clearSharing();
     clearReview();
@@ -468,15 +699,19 @@ startForm.addEventListener("submit", (event) => {
         return;
     }
     playerNameInput.setCustomValidity("");
+    leaveQuestionLink();
+    clearSharing();
     clearReview();
     playerName = name;
     questions = drawRound();
     currentQuestionIndex = 0;
+    roundCompletionReported = false;
     score = 0;
     pendingRound = null;
     showScreen(quizScreen);
     loadQuestion();
     saveProgress();
+    trackQuizEvent("Quiz Start");
 });
 answerButtons.forEach((button, index) => {
     button.dataset.index = index;
@@ -497,9 +732,38 @@ saveImageBtn.addEventListener("click", saveScoreImage);
 resumeBtn.addEventListener("click", resumeRound);
 discardBtn.addEventListener("click", resetQuiz);
 
-pendingRound = readSavedProgress();
-if (pendingRound) {
-    resumeSummary.textContent = `${pendingRound.answers.length} of ${roundSize} questions answered. Pick up where you left off.`;
-    showScreen(resumeScreen);
-    resumeHeading.focus();
+shareQuestionBtn.addEventListener("click", shareQuestion);
+copyQuestionBtn.addEventListener("click", copyQuestion);
+invitationButtons.forEach((button, index) => {
+    button.addEventListener("click", () => answerInvitation(index));
+});
+document.getElementById("invitation-start-btn").addEventListener("click", () => {
+    leaveQuestionLink();
+    if (pendingRound) showResumeChoice();
+    else resetQuiz();
+});
+recoverRoundBtn.addEventListener("click", () => {
+    leaveQuestionLink();
+    if (pendingRound) showResumeChoice();
+});
+
+function openQuestionLink() {
+    pendingRound = readSavedProgress();
+    const hash = typeof location === "undefined" ? "" : location.hash;
+    const question = readQuestionLink(hash);
+    invitationError.classList.add("hidden");
+    recoverRoundBtn.classList.add("hidden");
+    if (question) showInvitation(question);
+    // The standalone sample uses this existing, valid start-screen anchor.
+    else if (hash && hash !== "#start-screen") {
+        invitedQuestion = null;
+        showScreen(startScreen);
+        invitationError.textContent = "That question link isn’t available. Try a five-question round instead.";
+        invitationError.classList.remove("hidden");
+        if (pendingRound) recoverRoundBtn.classList.remove("hidden");
+    } else if (pendingRound) showResumeChoice();
+    else showScreen(startScreen);
 }
+
+openQuestionLink();
+if (typeof window !== "undefined") window.addEventListener("hashchange", openQuestionLink);

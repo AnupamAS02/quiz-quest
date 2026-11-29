@@ -88,7 +88,7 @@ for (const index of [0, 1, 2, 3, 4]) {
             const oldScore = app.run("score");
             app.answer();
             assert.equal(app.run("score"), oldScore);
-            assert.ok(app.elements["next-question-btn"].focused);
+            assert.ok(app.elements["answer-feedback"].focused);
         } else {
             app.next();
             assert.equal(app.run("currentQuestionIndex"), index);
