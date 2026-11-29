@@ -137,9 +137,9 @@ function questionInvitation() {
     const question = questions[0];
     if (!question || !questionBank.includes(question)) return null;
     return {
-        title: "Quiz Quest | Try a Brainer Question",
+        title: `Quiz Quest | ${question.question}`,
         text: `Can you answer this Brainer question? ${question.question}`,
-        url: `${quizUrl}#question=${question.id}`,
+        url: `${quizUrl}question-invitations/${question.id}.html`,
     };
 }
 

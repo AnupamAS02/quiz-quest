@@ -35,6 +35,16 @@ function boot(hash = "", saved = storage()) {
 }
 (async () => {
     const bank = boot().run("questionBank");
+    const invitationBuilder = boot();
+    for (const question of bank) {
+        invitationBuilder.run(`questions = [questionBank.find((item) => item.id === ${JSON.stringify(question.id)})]`);
+        const invitation = invitationBuilder.run("questionInvitation()");
+        assert.equal(invitation.title, `Quiz Quest | ${question.question}`);
+        assert.equal(invitation.url, `https://anupamas02.github.io/quiz-quest/question-invitations/${question.id}.html`);
+        assert.ok(invitation.text.includes(question.question));
+        assert.ok(!invitation.text.includes(question.choices[question.correctIndex]));
+        assert.ok(!invitation.text.includes(question.explanation));
+    }
     // The newer crawlable sample hands off through this pre-existing anchor.
     const sampleHandoff = boot("#start-screen");
     assert.equal(sampleHandoff.elements["start-screen"].classList.contains("hidden"), false);
@@ -129,7 +139,8 @@ function boot(hash = "", saved = storage()) {
     let payload;
     app.navigator.share = async (data) => { payload = data; };
     await app.run("shareQuestion()");
-    assert.equal(payload.url, `https://anupamas02.github.io/quiz-quest/#question=${q.id}`);
+    assert.equal(payload.title, `Quiz Quest | ${q.question}`);
+    assert.equal(payload.url, `https://anupamas02.github.io/quiz-quest/question-invitations/${q.id}.html`);
     assert.ok(payload.text.includes(q.question));
     assert.deepEqual(Object.keys(payload).sort(), ["text", "title", "url"]);
     assert.ok(!JSON.stringify(payload).includes("Private Nickname"));

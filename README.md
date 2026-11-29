@@ -45,3 +45,9 @@ Run the dependency-free regression tests with Node.js:
 set -e
 for test in tests/*.test.js; do node "$test"; done
 ```
+
+When editing `questions.js`, regenerate the static question-invitation preview pages before committing:
+
+```bash
+node tools/generate-question-previews.js
+```
