@@ -60,6 +60,7 @@ const manualCopy = document.getElementById("manual-copy");
 const shareText = document.getElementById("share-text");
 const saveImageBtn = document.getElementById("save-image-btn");
 const saveImageStatus = document.getElementById("save-image-status");
+const scoreQrImage = document.getElementById("score-qr-image");
 const quizUrl = "https://anupamas02.github.io/quiz-quest/";
 let sharingVersion = 0;
 const invitationScreen = document.getElementById("invitation-screen");
@@ -209,6 +210,32 @@ function clearSharing() {
     copyQuestionBtn.disabled = false;
 }
 
+function waitForScoreQrImage() {
+    if (scoreQrImage.complete) {
+        return scoreQrImage.naturalWidth > 0
+            ? Promise.resolve()
+            : Promise.reject(new Error("QR image unavailable"));
+    }
+    return new Promise((resolve, reject) => {
+        let timer;
+        let settled = false;
+        const onLoad = () => finish(true);
+        const onError = () => finish(false);
+        const finish = (loaded, timedOut = false) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            scoreQrImage.removeEventListener("load", onLoad);
+            scoreQrImage.removeEventListener("error", onError);
+            if (loaded && scoreQrImage.naturalWidth > 0) resolve();
+            else reject(new Error(timedOut ? "QR image preparation timed out" : "QR image unavailable"));
+        };
+        timer = setTimeout(() => finish(false, true), 10000);
+        scoreQrImage.addEventListener("load", onLoad, { once: true });
+        scoreQrImage.addEventListener("error", onError, { once: true });
+    });
+}
+
 // Draw from an explicit score and fixed copy, never from results DOM or identity.
 function scoreImage(roundScore) {
     const canvas = document.createElement("canvas");
@@ -232,17 +259,21 @@ function scoreImage(roundScore) {
     context.font = "bold 160px sans-serif";
     context.fillText(`${roundScore} / ${roundSize}`, 600, 420);
     context.fillStyle = "#f59e0b";
-    context.fillRect(520, 460, 160, 8);
+    context.fillRect(410, 460, 160, 8);
     context.fillStyle = "#172554";
-    context.font = "bold 46px sans-serif";
-    context.fillText("How many can you get right?", 600, 555);
-    context.font = "34px sans-serif";
-    context.fillText("Answer five multiple-choice questions about Brainer.", 600, 625);
+    context.font = "bold 42px sans-serif";
+    context.fillText("How many can you get right?", 475, 535);
+    context.font = "30px sans-serif";
+    context.fillText("Answer five multiple-choice questions about Brainer.", 475, 590);
     context.font = "28px sans-serif";
-    context.fillText("Your round may differ.", 600, 680);
+    context.fillText("Your round may differ.", 475, 638);
     context.fillStyle = "#2563eb";
-    context.font = "bold 32px sans-serif";
-    context.fillText(quizUrl, 600, 780);
+    context.font = "bold 26px sans-serif";
+    context.fillText(quizUrl, 475, 735);
+    context.font = "bold 24px sans-serif";
+    context.fillText("Scan to play", 980, 530);
+    // This bundled QR contains only the fixed public quiz URL; its white border is the quiet zone.
+    context.drawImage(scoreQrImage, 850, 545, 260, 260);
     return canvas;
 }
 
@@ -258,6 +289,8 @@ async function saveScoreImage() {
         link = document.createElement("a");
         if (!("download" in link) || typeof URL.createObjectURL !== "function" ||
             typeof URL.revokeObjectURL !== "function") throw new Error("Download unavailable");
+        await waitForScoreQrImage();
+        if (version !== sharingVersion) return;
         const canvas = scoreImage(roundScore);
         const blob = await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error("Image preparation timed out")), 10000);
